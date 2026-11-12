@@ -196,6 +196,7 @@ h1 { font-family: var(--serif); font-weight: 400; font-size: clamp(26px, 3vw, 36
 .chip.ins-before::before, .chip.ins-after::after { content: ''; position: absolute; left: 4px; right: 4px; height: 3px; border-radius: 3px; background: var(--green); pointer-events: none; }
 .chip.ins-before::before { top: -5px; }
 .chip.ins-after::after { bottom: -5px; }
+body.picking, body.picking * { cursor: grabbing !important; }
 .ghost { position: fixed; z-index: 50; pointer-events: none; box-shadow: var(--shadow); transform: rotate(-2deg); width: 200px; }
 
 /* edycja */
@@ -547,7 +548,7 @@ h1 { font-family: var(--serif); font-weight: 400; font-size: clamp(26px, 3vw, 36
   }
   function renderTray() {
     const tray = $('tray'); tray.replaceChildren();
-    const head = el('div'); head.append(el('h2', null, 'Klocki'), el('p', 'hint', 'Przeciągnij klocek na dzień. Klocek z dnia odłożysz tutaj z powrotem. Kliknij, żeby edytować.'));
+    const head = el('div'); head.append(el('h2', null, 'Klocki'), el('p', 'hint', 'Kliknij dwa razy w klocek, żeby go złapać, i kliknij tam, gdzie ma trafić (też tutaj z powrotem). Jedno kliknięcie = edycja.'));
     tray.append(head);
     if (!loaded) { tray.append(el('p', 'empty', 'Wczytuję klocki…')); return; }
     const infos = [...blocks.values()].filter(b => b.info).sort((a, b) => (a.order || 0) - (b.order || 0));
@@ -674,7 +675,7 @@ h1 { font-family: var(--serif); font-weight: 400; font-size: clamp(26px, 3vw, 36
     if (drag.active) {
       drag.ghost.remove(); drag.el.classList.remove('dragging');
       hoverEl && hoverEl.classList.remove('drop-hover');
-      if (!cancel && hoverEl) drag.lastY = drag.lastY ?? drag.y;
+      document.body.classList.remove('picking');
       if (!cancel && hoverEl) {
         const b = blocks.get(drag.id), date = hoverEl.dataset.drop || null;
         const g = drag.gid && gById.get(drag.gid);
@@ -685,17 +686,30 @@ h1 { font-family: var(--serif); font-weight: 400; font-size: clamp(26px, 3vw, 36
         }
       }
       clearIns();
-      justDragged = true; setTimeout(() => { justDragged = false; }, 50);
+      justDragged = true; setTimeout(() => { justDragged = false; }, 400);
     }
     hoverEl = null; drag = null;
   }
+  // myszka: podwójne kliknięcie łapie klocek, jedno kliknięcie odkłada go tam, gdzie wskazuje kursor (Esc = anuluj).
+  // Zwykłe przesunięcie myszką niczego nie rusza. Telefon: przytrzymać palcem i przesunąć.
   document.addEventListener('pointerdown', ev => {
-    const c = ev.target.closest('.chip[data-id], .chip[data-gid]'); if (!c || c.classList.contains('ghost') || ev.button > 0) return;
-    drag = { id: c.dataset.id, gid: c.dataset.gid, el: c, x: ev.clientX, y: ev.clientY, active: false, touch: ev.pointerType !== 'mouse' };
-    if (drag.touch) drag.timer = setTimeout(() => { if (drag && !drag.active) { startDrag(); navigator.vibrate && navigator.vibrate(15); } }, 280);
+    if (drag && drag.picked) { ev.preventDefault(); ev.stopPropagation(); moveGhost(ev.clientX, ev.clientY); endDrag(ev.button > 0); return; }
+    const c = ev.target.closest('.chip[data-id], .chip[data-gid]'); if (!c || c.classList.contains('ghost') || ev.button > 0 || ev.target.closest('.act, .tick')) return;
+    if (ev.pointerType === 'mouse') return;
+    drag = { id: c.dataset.id, gid: c.dataset.gid, el: c, x: ev.clientX, y: ev.clientY, active: false, touch: true };
+    drag.timer = setTimeout(() => { if (drag && !drag.active) { startDrag(); navigator.vibrate && navigator.vibrate(15); } }, 280);
+  }, true);
+  let clickT = null;
+  document.addEventListener('dblclick', ev => {
+    const c = ev.target.closest('.chip[data-id], .chip[data-gid]'); if (!c || ev.target.closest('.act, .tick')) return;
+    clearTimeout(clickT); ev.preventDefault();
+    drag = { id: c.dataset.id, gid: c.dataset.gid, el: c, x: ev.clientX, y: ev.clientY, active: false, picked: true };
+    startDrag(); document.body.classList.add('picking');
+    toast('Złapany – kliknij tam, gdzie ma trafić (Esc = anuluj)');
   });
   document.addEventListener('pointermove', ev => {
     if (!drag) return;
+    if (drag.picked) { moveGhost(ev.clientX, ev.clientY); return; }
     const dx = ev.clientX - drag.x, dy = ev.clientY - drag.y;
     if (!drag.active) {
       if (Math.hypot(dx, dy) > 6) {
@@ -706,15 +720,22 @@ h1 { font-family: var(--serif); font-weight: 400; font-size: clamp(26px, 3vw, 36
     moveGhost(ev.clientX, ev.clientY);
   });
   document.addEventListener('touchmove', ev => { if (drag && drag.active) ev.preventDefault(); }, { passive: false });
-  document.addEventListener('pointerup', () => endDrag(false));
-  document.addEventListener('pointercancel', () => { if (drag && drag.active) return; endDrag(true); });
+  document.addEventListener('pointerup', () => { if (drag && drag.picked) return; endDrag(false); });
+  document.addEventListener('pointercancel', () => { if (drag && (drag.active || drag.picked)) return; endDrag(true); });
   document.addEventListener('contextmenu', ev => { if (drag && drag.active) ev.preventDefault(); });
   document.addEventListener('click', ev => {
-    const c = ev.target.closest('.chip[data-id], .chip[data-gid]'); if (!c || justDragged) return;
-    if (c.dataset.gid) { const g = gById.get(c.dataset.gid); if (g) openEditor(adoptG(g)); return; }
-    openEditor(c.dataset.id);
-  });
+    if (justDragged) { ev.stopPropagation(); ev.preventDefault(); return; }
+    const c = ev.target.closest('.chip[data-id], .chip[data-gid]'); if (!c || ev.target.closest('.act, .tick')) return;
+    // edycja dopiero po chwili, żeby podwójne kliknięcie (łapanie) jej nie otwierało
+    clearTimeout(clickT);
+    if (ev.detail > 1) return;
+    clickT = setTimeout(() => {
+      if (c.dataset.gid) { const g = gById.get(c.dataset.gid); if (g) openEditor(adoptG(g)); return; }
+      openEditor(c.dataset.id);
+    }, 260);
+  }, true);
   document.addEventListener('keydown', ev => {
+    if (ev.key === 'Escape' && drag && drag.picked) { endDrag(true); return; }
     if (ev.key === 'Escape' && !$('overlay').hidden) closeEditor();
     const c = ev.target.closest && ev.target.closest('.chip[data-id]');
     if (c && (ev.key === 'Enter' || ev.key === ' ') && ev.target === c) { ev.preventDefault(); openEditor(c.dataset.id); }
