@@ -193,6 +193,9 @@ h1 { font-family: var(--serif); font-weight: 400; font-size: clamp(26px, 3vw, 36
 .icard.c-praca { border-left-color: var(--c-praca-fg); } .icard.c-siebie { border-left-color: var(--c-siebie-fg); }
 .icard.c-obietnica, .icard.c-termin, .icard.c-ruch, .icard.c-ustalic { border-left-color: var(--accent); }
 .icard[class*="c-"] { background: var(--bg); color: var(--text); font-weight: 400; border-style: solid; }
+.chip.ins-before::before, .chip.ins-after::after { content: ''; position: absolute; left: 4px; right: 4px; height: 3px; border-radius: 3px; background: var(--green); pointer-events: none; }
+.chip.ins-before::before { top: -5px; }
+.chip.ins-after::after { bottom: -5px; }
 .ghost { position: fixed; z-index: 50; pointer-events: none; box-shadow: var(--shadow); transform: rotate(-2deg); width: 200px; }
 
 /* edycja */
@@ -633,6 +636,37 @@ h1 { font-family: var(--serif); font-weight: 400; font-size: clamp(26px, 3vw, 36
     drag.ghost.style.left = (x - drag.offX) + 'px'; drag.ghost.style.top = (y - drag.offY) + 'px';
     const t = document.elementFromPoint(x, y), target = t && t.closest('[data-drop]');
     if (target !== hoverEl) { hoverEl && hoverEl.classList.remove('drop-hover'); hoverEl = target; hoverEl && hoverEl.classList.add('drop-hover'); }
+    drag.lastY = y; showIns();
+  }
+  // kolejność w dniu: klocek wpada między sąsiadów z tej samej części dnia (zadania · dla siebie · asystent)
+  const sectionOf = b => { const c = catOf(b); return c === 'przyjemnosci' || c === 'asystent' ? c : 'main'; };
+  let insEl = null;
+  function clearIns() { if (insEl) insEl.classList.remove('ins-before', 'ins-after'); insEl = null; }
+  function insertPoint() {
+    const b = drag && drag.id && blocks.get(drag.id);
+    if (!b || b.tpl || !hoverEl || !hoverEl.dataset.drop) return null;
+    const sec = sectionOf(b);
+    const peers = [...hoverEl.querySelectorAll('.chip[data-id]')].filter(c => c !== drag.el && blocks.get(c.dataset.id) && sectionOf(blocks.get(c.dataset.id)) === sec);
+    let idx = peers.findIndex(c => { const r = c.getBoundingClientRect(); return drag.lastY < r.top + r.height / 2; });
+    if (idx < 0) idx = peers.length;
+    return { peers, idx };
+  }
+  function showIns() {
+    clearIns();
+    const p = insertPoint(); if (!p || !p.peers.length) return;
+    if (p.idx < p.peers.length) { insEl = p.peers[p.idx]; insEl.classList.add('ins-before'); }
+    else { insEl = p.peers[p.peers.length - 1]; insEl.classList.add('ins-after'); }
+  }
+  function placeAt(b, date) {
+    const p = insertPoint();
+    if (!p) { if (b.date !== date) write(b.id, { date, order: Date.now() }); return; }
+    const ids = p.peers.map(c => c.dataset.id); ids.splice(p.idx, 0, b.id);
+    ids.forEach((id, i) => {
+      const x = blocks.get(id), patch = {};
+      if (id === b.id && x.date !== date) patch.date = date;
+      if (x.order !== i + 1) patch.order = i + 1;
+      if (Object.keys(patch).length) write(id, patch);
+    });
   }
   function endDrag(cancel) {
     if (!drag) return;
@@ -640,15 +674,17 @@ h1 { font-family: var(--serif); font-weight: 400; font-size: clamp(26px, 3vw, 36
     if (drag.active) {
       drag.ghost.remove(); drag.el.classList.remove('dragging');
       hoverEl && hoverEl.classList.remove('drop-hover');
+      if (!cancel && hoverEl) drag.lastY = drag.lastY ?? drag.y;
       if (!cancel && hoverEl) {
         const b = blocks.get(drag.id), date = hoverEl.dataset.drop || null;
         const g = drag.gid && gById.get(drag.gid);
         if (g && date !== g.date) { adoptG(g, date); toast('Przeniesiono: ' + (g.title || 'wpis')); }
         else if (b) {
           if (b.tpl) { if (date) { create({ title: b.title, cat: b.cat, note: b.note || '', date }); toast('Dodano: ' + b.title); } }
-          else if (b.date !== date) write(b.id, { date, order: Date.now() });
+          else placeAt(b, date);
         }
       }
+      clearIns();
       justDragged = true; setTimeout(() => { justDragged = false; }, 50);
     }
     hoverEl = null; drag = null;
