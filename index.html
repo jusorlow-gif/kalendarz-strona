@@ -427,7 +427,7 @@ body.picking, body.picking * { cursor: grabbing !important; }
   function gByDate() {
     const m = new Map();
     // wpisy z telefonu, których nie pokazuję (np. faktury do startupu — nieaktualne od 3.11)
-    const HIDE = /faktury na obni/i;
+    const HIDE = /faktury na obni|faktury moje/i;
     const ticked = new Set([...blocks.values()].map(b => b.gkey).filter(Boolean));
     for (const g of gevents) { if (HIDE.test(g.title || '') || ticked.has(gkey(g))) continue; if (!m.has(g.date)) m.set(g.date, []); m.get(g.date).push(g); }
     for (const l of m.values()) l.sort((a, b) => (a.time || '') < (b.time || '') ? -1 : 1);
