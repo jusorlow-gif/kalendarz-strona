@@ -406,9 +406,13 @@ body.picking, body.picking * { cursor: grabbing !important; }
     render(); scheduleSave();
   }
   function remove(id) {
+    // klocek z wpisu z telefonu (gkey) zostaje jako ukryty ślad — inaczej wpis z Google wraca przy następnym odświeżeniu
+    const b = blocks.get(id);
+    if (b && b.gkey) return write(id, { gone: true });
     blocks.delete(id); pending.push({ type: 'del', id });
     render(); scheduleSave();
   }
+  const live = () => [...blocks.values()].filter(b => !b.gone);
   const newId = () => 'b' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
   function create(data) {
     const id = newId();
@@ -420,14 +424,14 @@ body.picking, body.picking * { cursor: grabbing !important; }
   function sorted(list) { return list.sort((a, b) => (a.done - b.done) || ((catOf(a) === 'wazne') ? -1 : 0) - ((catOf(b) === 'wazne') ? -1 : 0) || (!!a.later - !!b.later) || (a.order || 0) - (b.order || 0)); }
   function byDate() {
     const m = new Map();
-    for (const b of blocks.values()) if (b.date && !b.info) { if (!m.has(b.date)) m.set(b.date, []); m.get(b.date).push(b); }
+    for (const b of live()) if (b.date && !b.info) { if (!m.has(b.date)) m.set(b.date, []); m.get(b.date).push(b); }
     for (const l of m.values()) sorted(l);
     return m;
   }
   function gByDate() {
     const m = new Map();
     // wpisy z telefonu, których nie pokazuję (np. faktury do startupu — nieaktualne od 3.11)
-    const HIDE = /faktury na obni|faktury moje/i;
+    const HIDE = /faktury na obni|faktury moje|andrzej uro mobius|płatność za canva|podwyżka gemini/i;
     const ticked = new Set([...blocks.values()].map(b => b.gkey).filter(Boolean));
     for (const g of gevents) { if (HIDE.test(g.title || '') || ticked.has(gkey(g))) continue; if (!m.has(g.date)) m.set(g.date, []); m.get(g.date).push(g); }
     for (const l of m.values()) l.sort((a, b) => (a.time || '') < (b.time || '') ? -1 : 1);
@@ -478,7 +482,16 @@ body.picking, body.picking * { cursor: grabbing !important; }
     const ed = el('button', 'act', '✏️'); ed.type = 'button'; ed.title = 'Edytuj'; ed.setAttribute('aria-label', 'Edytuj wpis');
     ed.addEventListener('click', ev => { ev.stopPropagation(); openEditor(adoptG(g)); });
     ed.addEventListener('pointerdown', ev => ev.stopPropagation());
-    acts.append(ed); c.append(acts);
+    // kosz przy wpisie z telefonu: zapisuje ukryty ślad (gone), więc wpis nie wraca
+    const del = el('button', 'act', '🗑️'); del.type = 'button'; del.title = 'Usuń'; del.setAttribute('aria-label', 'Usuń wpis');
+    let armT = null;
+    del.addEventListener('click', ev => {
+      ev.stopPropagation();
+      if (!armT) { del.textContent = 'Usuń?'; del.classList.add('armed'); armT = setTimeout(() => { armT = null; del.textContent = '🗑️'; del.classList.remove('armed'); }, 3000); return; }
+      clearTimeout(armT); create({ title: g.title || 'Wydarzenie', date: g.date, gkey: gkey(g), gone: true }); toast('Usunięto: ' + (g.title || 'wpis'));
+    });
+    del.addEventListener('pointerdown', ev => ev.stopPropagation());
+    acts.append(ed, del); c.append(acts);
     return c;
   }
   const gById = new Map();
@@ -551,7 +564,7 @@ body.picking, body.picking * { cursor: grabbing !important; }
     const head = el('div'); head.append(el('h2', null, 'Klocki'), el('p', 'hint', 'Kliknij dwa razy w klocek, żeby go złapać, i kliknij tam, gdzie ma trafić (też tutaj z powrotem). Jedno kliknięcie = edycja.'));
     tray.append(head);
     if (!loaded) { tray.append(el('p', 'empty', 'Wczytuję klocki…')); return; }
-    const infos = [...blocks.values()].filter(b => b.info).sort((a, b) => (a.order || 0) - (b.order || 0));
+    const infos = live().filter(b => b.info).sort((a, b) => (a.order || 0) - (b.order || 0));
     if (infos.length) {
       const ig = el('div', 'group');
       ig.append(el('h3', null, '📌 Z boku · do wglądu'));
@@ -565,8 +578,8 @@ body.picking, body.picking * { cursor: grabbing !important; }
       }
       tray.append(ig);
     }
-    const loose = [...blocks.values()].filter(b => !b.date && !b.tpl && !b.info);
-    const tpls = [...blocks.values()].filter(b => b.tpl);
+    const loose = live().filter(b => !b.date && !b.tpl && !b.info);
+    const tpls = live().filter(b => b.tpl);
     const box = el('div', 'droplist'); box.dataset.drop = '';
     box.style.gap = '16px'; box.style.padding = '2px';
     let any = false;
@@ -601,11 +614,11 @@ body.picking, body.picking * { cursor: grabbing !important; }
     const s = $('summary');
     if (!loaded) { s.textContent = 'Wczytuję klocki…'; return; }
     const start = monday(new Date()), keys = new Set([...Array(7)].map((_, i) => iso(addDays(start, i))));
-    const wk = [...blocks.values()].filter(b => b.date && !b.info && keys.has(b.date) && catOf(b) !== 'wazne');
+    const wk = live().filter(b => b.date && !b.info && keys.has(b.date) && catOf(b) !== 'wazne');
     const done = wk.filter(b => b.done).length;
     const todayIso = iso(new Date());
-    const next = [...blocks.values()].filter(b => catOf(b) === 'wazne' && b.date && b.date >= todayIso && !b.done).sort((a, b) => a.date < b.date ? -1 : 1)[0];
-    const promises = [...blocks.values()].filter(b => catOf(b) === 'wazne' && !b.done && b.date && b.date < todayIso).length;
+    const next = live().filter(b => catOf(b) === 'wazne' && b.date && b.date >= todayIso && !b.done).sort((a, b) => a.date < b.date ? -1 : 1)[0];
+    const promises = live().filter(b => catOf(b) === 'wazne' && !b.done && b.date && b.date < todayIso).length;
     s.replaceChildren();
     s.append('Ten tydzień: ', el('b', null, done + ' z ' + wk.length), ' zrobione');
     if (next) {
