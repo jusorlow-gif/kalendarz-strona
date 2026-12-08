@@ -175,6 +175,13 @@ h1 { font-family: var(--serif); font-weight: 400; font-size: clamp(26px, 3vw, 36
 /* wpisy z telefonu, które są przyjemnością (joga, spektakl, wyzwanie…) — zielone jak „Przyjemności” */
 .gchip.g-fun { background: #DDEBE3; color: #1B4634; border-color: #B9D5C5; }
 .chip.dragging { opacity: .3; }
+/* pas „Czeka” pod kalendarzem: zadania bez dnia (asystent, pomysły); w poniedziałek decydujemy, co wchodzi w tydzień */
+.waitbar { margin-top: 14px; border: 2px dashed #E07A52; border-radius: 14px; padding: 10px 12px 12px; background: #FBF4EF; }
+.waitbar h3 { margin: 0 0 8px; font-size: 11px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: #9A4A2C; }
+.waitbar h3 small { font-weight: 400; letter-spacing: 0; text-transform: none; color: var(--muted); margin-left: 6px; }
+.waitbar .droplist { display: flex; flex-wrap: wrap; gap: 8px; min-height: 44px; padding: 2px; }
+.waitbar .chip { width: 220px; }
+.waitbar .empty { margin: 6px 2px; font-size: 12.5px; color: var(--muted); }
 /* ikonki na klocku po najechaniu: edytuj i usuń (usuń wymaga drugiego kliknięcia) */
 .chip .acts { position: absolute; top: 3px; right: 3px; display: flex; gap: 2px; opacity: 0; pointer-events: none; transition: opacity .15s ease; }
 .chip:hover .acts, .chip:focus-within .acts { opacity: 1; pointer-events: auto; }
@@ -272,6 +279,7 @@ body.picking, body.picking * { cursor: grabbing !important; }
       <label><input type="checkbox" id="f-later"> Pomysł – można przełożyć</label>
       <label><input type="checkbox" id="f-tpl"> Stały klocek (przeciągam kopie)</label>
       <label><input type="checkbox" id="f-info"> Karta z boku (info, bez odhaczania)</label>
+      <label><input type="checkbox" id="f-wait"> ⏳ Czeka (pas pod kalendarzem, bez dnia)</label>
     </div>
     <div class="actions">
       <button type="button" class="btn btn--danger" id="f-del">Usuń</button>
@@ -578,7 +586,7 @@ body.picking, body.picking * { cursor: grabbing !important; }
       }
       tray.append(ig);
     }
-    const loose = live().filter(b => !b.date && !b.tpl && !b.info);
+    const loose = live().filter(b => !b.date && !b.tpl && !b.info && !b.wait);
     const tpls = live().filter(b => b.tpl);
     const box = el('div', 'droplist'); box.dataset.drop = '';
     box.style.gap = '16px'; box.style.padding = '2px';
@@ -627,10 +635,22 @@ body.picking, body.picking * { cursor: grabbing !important; }
     }
     if (promises) s.append(' · zaległe ważne: ', el('b', null, String(promises)));
   }
+  // pas „Czeka”: klocki z polem wait (bez dnia) leżą wzdłuż pod kalendarzem; przeciągasz na dzień, gdy wchodzą w tydzień
+  function renderWait(root) {
+    const items = sorted(live().filter(b => b.wait && !b.date && !b.done && !b.info && !b.tpl));
+    const bar = el('div', 'waitbar');
+    const h = el('h3', null, '⏳ Czeka · zadania na później');
+    h.append(el('small', null, 'W poniedziałek decydujemy, co wchodzi w ten tydzień: przeciągnij na dzień albo tu z powrotem.'));
+    const list = el('div', 'droplist'); list.dataset.drop = 'czeka';
+    if (items.length) items.forEach(b => list.append(chip(b)));
+    else list.append(el('p', 'empty', 'Nic nie czeka.'));
+    bar.append(h, list); root.append(bar);
+  }
   function render() {
     const cal = $('cal'); cal.replaceChildren();
     const map = byDate(), gmap = gByDate();
     if (view === 'week') renderWeek(cal, map, gmap); else renderMonth(cal, map, gmap);
+    if (loaded) renderWait(cal);
     renderTray(); renderSummary();
     $('v-week').setAttribute('aria-pressed', view === 'week');
     $('v-month').setAttribute('aria-pressed', view === 'month');
@@ -673,11 +693,12 @@ body.picking, body.picking * { cursor: grabbing !important; }
   }
   function placeAt(b, date) {
     const p = insertPoint();
-    if (!p) { if (b.date !== date) write(b.id, { date, order: Date.now() }); return; }
+    if (!p) { if (b.date !== date || (date && b.wait)) write(b.id, date && b.wait ? { date, wait: false, order: Date.now() } : { date, order: Date.now() }); return; }
     const ids = p.peers.map(c => c.dataset.id); ids.splice(p.idx, 0, b.id);
     ids.forEach((id, i) => {
       const x = blocks.get(id), patch = {};
       if (id === b.id && x.date !== date) patch.date = date;
+      if (id === b.id && date && x.wait) patch.wait = false;
       if (x.order !== i + 1) patch.order = i + 1;
       if (Object.keys(patch).length) write(id, patch);
     });
@@ -690,9 +711,11 @@ body.picking, body.picking * { cursor: grabbing !important; }
       hoverEl && hoverEl.classList.remove('drop-hover');
       document.body.classList.remove('picking');
       if (!cancel && hoverEl) {
-        const b = blocks.get(drag.id), date = hoverEl.dataset.drop || null;
+        const toWait = hoverEl.dataset.drop === 'czeka';
+        const b = blocks.get(drag.id), date = toWait ? null : (hoverEl.dataset.drop || null);
         const g = drag.gid && gById.get(drag.gid);
-        if (g && date !== g.date) { adoptG(g, date); toast('Przeniesiono: ' + (g.title || 'wpis')); }
+        if (toWait && b && !b.tpl) { write(b.id, { date: null, wait: true, later: false }); toast('Czeka: ' + (b.title || 'klocek')); }
+        else if (g && date !== g.date) { adoptG(g, date); toast('Przeniesiono: ' + (g.title || 'wpis')); }
         else if (b) {
           if (b.tpl) { if (date) { create({ title: b.title, cat: b.cat, note: b.note || '', date }); toast('Dodano: ' + b.title); } }
           else placeAt(b, date);
@@ -765,7 +788,7 @@ body.picking, body.picking * { cursor: grabbing !important; }
     $('sheet-title').textContent = id ? 'Edytuj klocek' : 'Nowy klocek';
     $('f-title').value = b.title || ''; sel.value = catOf(b); $('f-later').checked = !!b.later;
     $('f-date').value = b.date || ''; $('f-note').value = b.note || '';
-    $('f-done').checked = !!b.done; $('f-tpl').checked = !!b.tpl; $('f-info').checked = !!b.info;
+    $('f-done').checked = !!b.done; $('f-tpl').checked = !!b.tpl; $('f-info').checked = !!b.info; $('f-wait').checked = !!b.wait;
     $('f-del').hidden = !id; $('f-dup').hidden = !id;
     disarm();
     $('overlay').hidden = false; setTimeout(() => $('f-title').focus(), 0);
@@ -773,8 +796,8 @@ body.picking, body.picking * { cursor: grabbing !important; }
   function closeEditor() { $('overlay').hidden = true; editing = null; disarm(); }
   function disarm() { clearTimeout(delArmed); delArmed = null; $('f-del').textContent = 'Usuń'; }
   function formData() {
-    const info = $('f-info').checked, tpl = !info && $('f-tpl').checked;
-    return { later: $('f-later').checked, title: $('f-title').value.trim(), cat: sel.value, date: (tpl || info) ? null : ($('f-date').value || null), note: $('f-note').value.trim(), done: (tpl || info) ? false : $('f-done').checked, tpl, info };
+    const info = $('f-info').checked, tpl = !info && $('f-tpl').checked, wait = !info && !tpl && $('f-wait').checked;
+    return { later: wait ? false : $('f-later').checked, title: $('f-title').value.trim(), cat: sel.value, date: (tpl || info || wait) ? null : ($('f-date').value || null), note: $('f-note').value.trim(), done: (tpl || info) ? false : $('f-done').checked, tpl, info, wait };
   }
   $('sheet').addEventListener('submit', ev => {
     ev.preventDefault();
