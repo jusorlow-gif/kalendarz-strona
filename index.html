@@ -194,7 +194,8 @@ h1 { font-family: var(--serif); font-weight: 400; font-size: clamp(26px, 3vw, 36
 .mday .chip .act { font-size: 10px; padding: 1px 3px; }
 @media (hover: none) { .chip .acts { opacity: 1; pointer-events: auto; } .chip .t { padding-right: 46px; } }
 /* lista projektu z boku (np. Letnica): czerwone = ona w modelu (najpierw), szare = asystent, zielone = razem */
-.plist h3 small { display: block; font-weight: 400; letter-spacing: 0; text-transform: none; color: var(--muted); margin-top: 3px; }
+.plist h3 { flex-wrap: wrap; }
+.plist h3 small { display: block; flex-basis: 100%; font-weight: 400; letter-spacing: 0; text-transform: none; color: var(--muted); margin-top: 3px; }
 .plist .sub { margin: 8px 2px 2px; font-size: 10.5px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
 .chip.w-ona { background: #F6DADA; color: #8E1F1F; border-color: #E9B4B4; }
 .chip.w-ja { background: #ECEAE7; color: #5F5650; }
