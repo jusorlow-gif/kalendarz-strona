@@ -176,8 +176,10 @@ h1 { font-family: var(--serif); font-weight: 400; font-size: clamp(26px, 3vw, 36
 .gchip.g-fun { background: #DDEBE3; color: #1B4634; border-color: #B9D5C5; }
 .chip.dragging { opacity: .3; }
 /* pas „Czeka” pod kalendarzem: zadania bez dnia (asystent, pomysły); w poniedziałek decydujemy, co wchodzi w tydzień */
-.waitbar { margin-top: 14px; border: 2px dashed #E07A52; border-radius: 14px; padding: 10px 12px 12px; background: #FBF4EF; }
-.waitbar h3 { margin: 0 0 8px; font-size: 11px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: #9A4A2C; }
+.waitbar { margin-top: 14px; border: 1px dashed #B8B0A8; border-radius: 14px; padding: 10px 12px 12px; background: #F4F2EF; }
+.waitbar h3 { margin: 0 0 8px; font-size: 11px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: #5F5650; }
+/* w pasie: szare = robi asystent, pomarańczowe = robi człowiek */
+.waitbar .chip:not(.c-asystent) { background: #FBE6D9; color: #8A3B17; border-color: #EDB797; }
 .waitbar h3 small { font-weight: 400; letter-spacing: 0; text-transform: none; color: var(--muted); margin-left: 6px; }
 .waitbar .droplist { display: flex; flex-wrap: wrap; gap: 8px; min-height: 44px; padding: 2px; }
 .waitbar .chip { width: 220px; }
@@ -639,8 +641,8 @@ body.picking, body.picking * { cursor: grabbing !important; }
   function renderWait(root) {
     const items = sorted(live().filter(b => b.wait && !b.date && !b.done && !b.info && !b.tpl));
     const bar = el('div', 'waitbar');
-    const h = el('h3', null, '⏳ Czeka · zadania na później');
-    h.append(el('small', null, 'W poniedziałek decydujemy, co wchodzi w ten tydzień: przeciągnij na dzień albo tu z powrotem.'));
+    const h = el('h3', null, '⏳ Czeka');
+    h.append(el('small', null, 'szare = asystent · pomarańczowe = Ty'));
     const list = el('div', 'droplist'); list.dataset.drop = 'czeka';
     if (items.length) items.forEach(b => list.append(chip(b)));
     else list.append(el('p', 'empty', 'Nic nie czeka.'));
