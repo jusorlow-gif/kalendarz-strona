@@ -193,6 +193,14 @@ h1 { font-family: var(--serif); font-weight: 400; font-size: clamp(26px, 3vw, 36
 .chip:hover .t { padding-right: 46px; }
 .mday .chip .act { font-size: 10px; padding: 1px 3px; }
 @media (hover: none) { .chip .acts { opacity: 1; pointer-events: auto; } .chip .t { padding-right: 46px; } }
+/* lista projektu z boku (np. Letnica): czerwone = ona w modelu (najpierw), szare = asystent, zielone = razem */
+.plist h3 small { display: block; font-weight: 400; letter-spacing: 0; text-transform: none; color: var(--muted); margin-top: 3px; }
+.plist .sub { margin: 8px 2px 2px; font-size: 10.5px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.chip.w-ona { background: #F6DADA; color: #8E1F1F; border-color: #E9B4B4; }
+.chip.w-ja { background: #ECEAE7; color: #5F5650; }
+.chip.w-razem { background: #DDEBE3; color: #1B4634; border-color: #B9D5C5; }
+.links { display: grid; gap: 3px; font-size: 13px; }
+.links a { color: var(--accent); overflow-wrap: anywhere; }
 /* karty z boku: informacje do wglądu, bez odhaczania */
 .icard { display: grid; gap: 4px; width: 100%; text-align: left; border: 1px solid var(--line); border-left: 4px solid var(--muted); border-radius: 8px; padding: 8px 10px; background: var(--bg); color: var(--text); }
 .icard:hover { border-color: var(--accent); }
@@ -275,7 +283,7 @@ body.picking, body.picking * { cursor: grabbing !important; }
       <div class="field" style="flex:1 1 160px"><label for="f-cat">Rodzaj</label><select id="f-cat"></select></div>
       <div class="field" style="flex:1 1 150px"><label for="f-date">Dzień</label><input id="f-date" type="date"></div>
     </div>
-    <div class="field"><label for="f-note">Notatka</label><textarea id="f-note" maxlength="3000" placeholder="np. godzina, z kim, co obiecałam"></textarea></div>
+    <div class="field"><label for="f-note">Notatka</label><textarea id="f-note" maxlength="3000" placeholder="np. godzina, z kim, co obiecałam"></textarea><div class="links" id="f-links"></div></div>
     <div class="row">
       <label><input type="checkbox" id="f-done"> Zrobione</label>
       <label><input type="checkbox" id="f-later"> Pomysł – można przełożyć</label>
@@ -448,7 +456,7 @@ body.picking, body.picking * { cursor: grabbing !important; }
     return m;
   }
   function chip(b) {
-    const c = el('div', 'chip c-' + catOf(b) + (b.later ? ' later' : '') + (b.done ? ' done' : ''));
+    const c = el('div', 'chip c-' + catOf(b) + (b.who ? ' w-' + b.who : '') + (b.later ? ' later' : '') + (b.done ? ' done' : ''));
     c.dataset.id = b.id; c.tabIndex = 0; c.setAttribute('role', 'button');
     c.setAttribute('aria-label', (b.title || 'Klocek') + (b.done ? ', zrobione' : '') + '. Otwórz, żeby edytować.');
     if (!b.tpl) {
@@ -472,6 +480,14 @@ body.picking, body.picking * { cursor: grabbing !important; }
       clearTimeout(armT); remove(b.id); toast('Usunięto: ' + (b.title || 'klocek'));
     });
     for (const x of [ed, del]) x.addEventListener('pointerdown', ev => ev.stopPropagation());
+    // link w notatce (obraz, produkt, plik) – otwiera się od razu ikonką 🔗
+    const url = ((b.note || '').match(/https?:\/\/\S+/) || [])[0];
+    if (url) {
+      const ln = el('button', 'act', '🔗'); ln.type = 'button'; ln.title = 'Otwórz link'; ln.setAttribute('aria-label', 'Otwórz link z notatki');
+      ln.addEventListener('click', ev => { ev.stopPropagation(); window.open(url, '_blank', 'noopener'); });
+      ln.addEventListener('pointerdown', ev => ev.stopPropagation());
+      acts.append(ln);
+    }
     acts.append(ed, del); c.append(acts);
     return c;
   }
@@ -574,6 +590,22 @@ body.picking, body.picking * { cursor: grabbing !important; }
     const head = el('div'); head.append(el('h2', null, 'Klocki'), el('p', 'hint', 'Kliknij dwa razy w klocek, żeby go złapać, i kliknij tam, gdzie ma trafić (też tutaj z powrotem). Jedno kliknięcie = edycja.'));
     tray.append(head);
     if (!loaded) { tray.append(el('p', 'empty', 'Wczytuję klocki…')); return; }
+    // listy projektów (pole list): pogrupowane wg tego, kto robi; odhaczane jak klocki
+    const lists = [...new Set(live().filter(b => b.list && !b.date).map(b => b.list))];
+    for (const name of lists) {
+      const items = live().filter(b => b.list === name && !b.date).sort((a, b) => (a.done - b.done) || (a.order || 0) - (b.order || 0));
+      const pg = el('div', 'group plist');
+      const h = el('h3', null, '📋 ' + name + ' · ' + items.filter(b => b.done).length + ' z ' + items.length);
+      h.append(el('small', null, 'czerwone = Ty w modelu (najpierw) · szare = asystent · zielone = razem'));
+      pg.append(h);
+      for (const [k, lab] of [['ona', 'Ty · model'], ['ja', 'Asystent'], ['razem', 'Razem · wizki-pomysły']]) {
+        const part = items.filter(b => (b.who || 'ja') === k);
+        if (!part.length) continue;
+        pg.append(el('div', 'sub', lab));
+        part.forEach(b => pg.append(chip(b)));
+      }
+      tray.append(pg);
+    }
     const infos = live().filter(b => b.info).sort((a, b) => (a.order || 0) - (b.order || 0));
     if (infos.length) {
       const ig = el('div', 'group');
@@ -588,7 +620,7 @@ body.picking, body.picking * { cursor: grabbing !important; }
       }
       tray.append(ig);
     }
-    const loose = live().filter(b => !b.date && !b.tpl && !b.info && !b.wait);
+    const loose = live().filter(b => !b.date && !b.tpl && !b.info && !b.wait && !b.list);
     const tpls = live().filter(b => b.tpl);
     const box = el('div', 'droplist'); box.dataset.drop = '';
     box.style.gap = '16px'; box.style.padding = '2px';
@@ -790,6 +822,9 @@ body.picking, body.picking * { cursor: grabbing !important; }
     $('sheet-title').textContent = id ? 'Edytuj klocek' : 'Nowy klocek';
     $('f-title').value = b.title || ''; sel.value = catOf(b); $('f-later').checked = !!b.later;
     $('f-date').value = b.date || ''; $('f-note').value = b.note || '';
+    // linki z notatki – klikalne pod polem
+    const fl = $('f-links'); fl.replaceChildren();
+    for (const u of (b.note || '').match(/https?:\/\/\S+/g) || []) { const a = el('a', null, '🔗 ' + u); a.href = u; a.target = '_blank'; a.rel = 'noopener'; fl.append(a); }
     $('f-done').checked = !!b.done; $('f-tpl').checked = !!b.tpl; $('f-info').checked = !!b.info; $('f-wait').checked = !!b.wait;
     $('f-del').hidden = !id; $('f-dup').hidden = !id;
     disarm();
